@@ -79,7 +79,7 @@ export async function GET(request: Request) {
       encryptedToken: encryptSecret(tokenData.access_token),
     });
 
-    await createSessionCookie(user);
+    await createSessionCookie(user, tokenData.access_token);
     return NextResponse.redirect(`${appUrl}/dashboard`);
   } catch {
     return NextResponse.redirect(`${appUrl}/?auth_error=callback_exception`);

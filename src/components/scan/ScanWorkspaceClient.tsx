@@ -87,11 +87,62 @@ export function ScanWorkspaceClient({
   const [vulnSeverityFilter, setVulnSeverityFilter] = useState<Severity | "ALL">("ALL");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
   const [showLogs, setShowLogs] = useState(
     initialScan.status !== "completed"
   );
 
-  const isRunning = !["completed", "failed"].includes(scan.status);
+  // Hydrate from sessionStorage when serverless cold-lambda served a recovery placeholder
+  useEffect(() => {
+    if (scan.status === "queued" && scan.logs.length === 0) {
+      try {
+        const cached = sessionStorage.getItem(`deploydock_scan_${scan.id}`);
+        if (cached) {
+          const parsed = JSON.parse(cached) as ScanRecord;
+          setScan(parsed);
+          setShowLogs(parsed.status !== "completed");
+          return;
+        }
+      } catch {
+        // ignore
+      }
+      // If opened directly in a new tab on a cold lambda without sessionStorage, run scan now
+      void (async () => {
+        const res = await fetch("/api/scans", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            repoFullName: scan.repoFullName,
+            branch: scan.branch,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { scan?: ScanRecord };
+          if (data.scan) {
+            setScan(data.scan);
+            setShowLogs(data.scan.status !== "completed");
+          }
+        }
+      })();
+    }
+  }, [scan.id, scan.status, scan.logs.length, scan.repoFullName, scan.branch]);
+
+  // Persist completed scan in browser storage for seamless refresh & history on serverless hosts
+  useEffect(() => {
+    if (scan.status === "completed") {
+      try {
+        sessionStorage.setItem(`deploydock_scan_${scan.id}`, JSON.stringify(scan));
+        const histKey = `deploydock_history_${user.id}`;
+        const prev = JSON.parse(localStorage.getItem(histKey) || "[]") as ScanRecord[];
+        const next = [scan, ...prev.filter((s) => s.id !== scan.id)].slice(0, 30);
+        localStorage.setItem(histKey, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
+  }, [scan, user.id]);
+
+  const isRunning = !["completed", "failed"].includes(scan.status) && scan.logs.length > 0;
 
   useEffect(() => {
     if (!isRunning) return;
@@ -142,10 +193,55 @@ export function ScanWorkspaceClient({
         if (data.scan) {
           setScan(data.scan);
           setShowLogs(true);
+          return;
+        }
+      }
+      // Fallback if cold serverless lambda lacks prior scan record: start fresh scan
+      const fresh = await fetch("/api/scans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoFullName: scan.repoFullName, branch: scan.branch }),
+      });
+      if (fresh.ok) {
+        const data = (await fresh.json()) as { scan?: ScanRecord };
+        if (data.scan) {
+          setScan(data.scan);
+          setShowLogs(data.scan.status !== "completed");
         }
       }
     } finally {
       setRetrying(false);
+    }
+  };
+
+  const handleDownloadZip = async () => {
+    if (!scan.configs) return;
+    setDownloadingZip(true);
+    try {
+      const res = await fetch("/api/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repoFullName: scan.repoFullName,
+          configs: scan.configs,
+        }),
+      });
+      if (!res.ok) {
+        window.location.href = `/api/scans/${scan.id}/export`;
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const slug = scan.repoFullName.replace(/[^A-Za-z0-9_.-]+/g, "-");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${slug}-deploydock.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingZip(false);
     }
   };
 
@@ -221,13 +317,10 @@ export function ScanWorkspaceClient({
             </Button>
 
             {scan.status === "completed" && scan.configs && (
-              <a
-                href={`/api/scans/${scan.id}/export`}
-                className="inline-flex min-h-[34px] items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-500"
-              >
+              <Button size="sm" onClick={handleDownloadZip} disabled={downloadingZip}>
                 <Download className="h-4 w-4" />
-                <span>Download Deployment ZIP</span>
-              </a>
+                <span>{downloadingZip ? "Packaging ZIP..." : "Download Deployment ZIP"}</span>
+              </Button>
             )}
           </div>
         </div>
@@ -804,13 +897,10 @@ export function ScanWorkspaceClient({
                         {copiedKey === `cfg-${activeConfigKey}` ? "Copied!" : `Copy ${activeConfigFilename}`}
                       </span>
                     </Button>
-                    <a
-                      href={`/api/scans/${scan.id}/export`}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
-                    >
+                    <Button size="sm" onClick={handleDownloadZip} disabled={downloadingZip}>
                       <Download className="h-3.5 w-3.5" />
-                      Download ZIP
-                    </a>
+                      <span>{downloadingZip ? "Packaging..." : "Download ZIP"}</span>
+                    </Button>
                   </div>
                 </div>
 

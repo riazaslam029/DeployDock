@@ -81,7 +81,7 @@ test.describe("DeployDock End-to-End User Journey", () => {
 
     // 8. Download and verify actual ZIP integrity
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("link", { name: /Download ZIP/i }).click();
+    await page.getByRole("button", { name: /Download ZIP/i }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toContain("-deploydock.zip");
     const path = await download.path();

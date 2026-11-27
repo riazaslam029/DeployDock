@@ -1,11 +1,12 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { getEnvConfig } from "./config";
-import { decryptSecret, generateId } from "./crypto";
+import { decryptSecret, encryptSecret, generateId } from "./crypto";
 import { clearUserToken, getUserEncryptedToken, upsertUser } from "./db";
 import type { SessionUser } from "./types";
 
 export const SESSION_COOKIE_NAME = "deploydock_session";
+export const GH_TOKEN_COOKIE_NAME = "deploydock_gh_token";
 export const OAUTH_STATE_COOKIE_NAME = "deploydock_oauth_state";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
@@ -53,7 +54,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   return verifySessionToken(raw);
 }
 
-export async function createSessionCookie(user: SessionUser): Promise<void> {
+export async function createSessionCookie(user: SessionUser, rawGithubToken?: string): Promise<void> {
   const token = await signSessionToken(user);
   const cookieStore = await cookies();
   const { isProd } = getEnvConfig();
@@ -64,6 +65,16 @@ export async function createSessionCookie(user: SessionUser): Promise<void> {
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
   });
+
+  if (rawGithubToken) {
+    cookieStore.set(GH_TOKEN_COOKIE_NAME, encryptSecret(rawGithubToken), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isProd,
+      path: "/",
+      maxAge: SESSION_TTL_SECONDS,
+    });
+  }
 }
 
 export async function destroySessionCookie(userId?: string): Promise<void> {
@@ -72,14 +83,24 @@ export async function destroySessionCookie(userId?: string): Promise<void> {
   }
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE_NAME);
+  cookieStore.delete(GH_TOKEN_COOKIE_NAME);
   cookieStore.delete(OAUTH_STATE_COOKIE_NAME);
 }
 
-export function getGitHubTokenForUser(userId: string): string | null {
+export async function getGitHubTokenForUser(userId: string): Promise<string | null> {
   const encrypted = getUserEncryptedToken(userId);
-  if (!encrypted) return null;
+  if (encrypted) {
+    try {
+      return decryptSecret(encrypted);
+    } catch {
+      // fall through to cookie
+    }
+  }
+  const cookieStore = await cookies();
+  const cookieEncrypted = cookieStore.get(GH_TOKEN_COOKIE_NAME)?.value;
+  if (!cookieEncrypted) return null;
   try {
-    return decryptSecret(encrypted);
+    return decryptSecret(cookieEncrypted);
   } catch {
     return null;
   }

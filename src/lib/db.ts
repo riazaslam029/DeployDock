@@ -158,6 +158,34 @@ export function upsertUser(input: {
   };
 }
 
+export function ensureUserRow(user: SessionUser): void {
+  const db = getDb();
+  const existingById = db.prepare("SELECT id FROM users WHERE id = ?").get(user.id) as { id: string } | undefined;
+  if (existingById) return;
+
+  const now = new Date().toISOString();
+  const existingByGithub = db.prepare("SELECT id FROM users WHERE github_id = ?").get(user.githubId) as
+    | { id: string }
+    | undefined;
+  if (existingByGithub) {
+    db.prepare("UPDATE users SET id = ?, login = ?, name = ?, avatar_url = ?, mode = ?, updated_at = ? WHERE github_id = ?").run(
+      user.id,
+      user.login,
+      user.name,
+      user.avatarUrl,
+      user.mode,
+      now,
+      user.githubId
+    );
+    return;
+  }
+
+  db.prepare(
+    `INSERT INTO users (id, github_id, login, name, avatar_url, mode, encrypted_token, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+  ).run(user.id, user.githubId, user.login, user.name, user.avatarUrl, user.mode, now, now);
+}
+
 export function getUserEncryptedToken(userId: string): string | null {
   const db = getDb();
   const row = db.prepare("SELECT encrypted_token FROM users WHERE id = ?").get(userId) as

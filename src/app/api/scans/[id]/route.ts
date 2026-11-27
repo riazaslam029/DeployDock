@@ -1,4 +1,4 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { runScanPipeline } from "@/engine/scan-runner";
 import { getGitHubTokenForUser, getSessionUser } from "@/lib/auth";
 import { isOriginAllowed } from "@/lib/cors";
@@ -63,25 +63,16 @@ export async function POST(
     ],
   });
 
-  const token = user.mode === "oauth" ? getGitHubTokenForUser(user.id) : null;
-  if (process.env.VERCEL) {
-    after(async () => {
-      await runScanPipeline({
-        scanId: id,
-        repoFullName: scan.repoFullName,
-        branch: scan.branch,
-        sourceMode: scan.sourceMode,
-        token,
-      });
-    });
-  } else {
-    void runScanPipeline({
+  const token = user.mode === "oauth" ? await getGitHubTokenForUser(user.id) : null;
+  if (process.env.VERCEL === "1") {
+    await runScanPipeline({
       scanId: id,
       repoFullName: scan.repoFullName,
       branch: scan.branch,
       sourceMode: scan.sourceMode,
       token,
     });
+    return NextResponse.json({ scan: getScanById(id) });
   }
 
   return NextResponse.json({ scan: getScanById(id) });

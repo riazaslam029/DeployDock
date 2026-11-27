@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     });
   }
 
-  const token = getGitHubTokenForUser(user.id);
+  const token = await getGitHubTokenForUser(user.id);
   if (!token) {
     return NextResponse.json(
       { detail: "GitHub access token unavailable. Please reconnect GitHub OAuth." },

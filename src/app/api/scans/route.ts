@@ -1,10 +1,10 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { findDemoRepo } from "@/engine/demo-repos";
 import { runScanPipeline } from "@/engine/scan-runner";
 import { getGitHubTokenForUser, getSessionUser } from "@/lib/auth";
 import { isOriginAllowed } from "@/lib/cors";
 import { generateId } from "@/lib/crypto";
-import { createScanRecord, listScansByUser } from "@/lib/db";
+import { createScanRecord, ensureUserRow, getScanById, listScansByUser } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { CreateScanRequestSchema } from "@/lib/types";
 
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
 
   const { repoFullName, branch = "main" } = parsed.data;
   const isDemoRepo = Boolean(findDemoRepo(repoFullName));
-  const token = user.mode === "oauth" ? getGitHubTokenForUser(user.id) : null;
+  const token = user.mode === "oauth" ? await getGitHubTokenForUser(user.id) : null;
 
   const sourceMode: "oauth" | "public" | "demo" = isDemoRepo
     ? "demo"
@@ -61,6 +61,7 @@ export async function POST(request: Request) {
       ? "oauth"
       : "public";
 
+  ensureUserRow(user);
   const scanId = generateId("scn");
   const scan = createScanRecord({
     id: scanId,
@@ -71,26 +72,27 @@ export async function POST(request: Request) {
     sourceMode,
   });
 
-  // Launch asynchronous scan pipeline (use Next.js after() on serverless platforms like Vercel)
-  if (process.env.VERCEL) {
-    after(async () => {
-      await runScanPipeline({
-        scanId,
-        repoFullName,
-        branch,
-        sourceMode,
-        token,
-      });
-    });
-  } else {
-    void runScanPipeline({
+  // On serverless Vercel, execute scan pipeline inline so the response includes the full
+  // completed ScanRecord regardless of which lambda handles subsequent page requests.
+  if (process.env.VERCEL === "1") {
+    await runScanPipeline({
       scanId,
       repoFullName,
       branch,
       sourceMode,
       token,
     });
+    const completed = getScanById(scanId) || scan;
+    return NextResponse.json({ scan: completed }, { status: 201 });
   }
+
+  void runScanPipeline({
+    scanId,
+    repoFullName,
+    branch,
+    sourceMode,
+    token,
+  });
 
   return NextResponse.json({ scan }, { status: 201 });
 }

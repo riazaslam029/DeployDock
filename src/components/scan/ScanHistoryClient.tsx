@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, History, Minus, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import type { ScanRecord, SessionUser } from "@/lib/types";
@@ -22,12 +22,36 @@ export function ScanHistoryClient({
   const [scans, setScans] = useState<ScanRecord[]>(initialScans);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  useEffect(() => {
+    try {
+      const histKey = `deploydock_history_${user.id}`;
+      const local = JSON.parse(localStorage.getItem(histKey) || "[]") as ScanRecord[];
+      if (local.length > 0) {
+        const mergedMap = new Map<string, ScanRecord>();
+        for (const s of [...initialScans, ...local]) {
+          if (!mergedMap.has(s.id)) mergedMap.set(s.id, s);
+        }
+        const merged = Array.from(mergedMap.values()).sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        setScans(merged);
+      }
+    } catch {
+      // ignore
+    }
+  }, [initialScans, user.id]);
+
   const handleDelete = async (id: string) => {
     setDeletingId(id);
     try {
-      const res = await fetch(`/api/scans/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        setScans((prev) => prev.filter((s) => s.id !== id));
+      await fetch(`/api/scans/${id}`, { method: "DELETE" });
+      setScans((prev) => prev.filter((s) => s.id !== id));
+      try {
+        const histKey = `deploydock_history_${user.id}`;
+        const local = JSON.parse(localStorage.getItem(histKey) || "[]") as ScanRecord[];
+        localStorage.setItem(histKey, JSON.stringify(local.filter((s) => s.id !== id)));
+      } catch {
+        // ignore
       }
     } finally {
       setDeletingId(null);
@@ -112,7 +136,7 @@ export function ScanHistoryClient({
                       <tr key={scan.id} className="hover:bg-slate-800/25 transition">
                         <td className="px-4 py-3.5">
                           <Link
-                            href={`/scans/${scan.id}`}
+                            href={`/scans/${scan.id}?repo=${encodeURIComponent(scan.repoFullName)}&branch=${encodeURIComponent(scan.branch)}`}
                             className="font-medium text-slate-100 hover:text-blue-400"
                           >
                             {scan.repoFullName}
@@ -176,7 +200,7 @@ export function ScanHistoryClient({
                         <td className="px-4 py-3.5 text-right">
                           <div className="inline-flex items-center gap-2">
                             <Link
-                              href={`/scans/${scan.id}`}
+                              href={`/scans/${scan.id}?repo=${encodeURIComponent(scan.repoFullName)}&branch=${encodeURIComponent(scan.branch)}`}
                               className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-[#0A101B] px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-blue-500/40 hover:text-blue-300"
                             >
                               Open

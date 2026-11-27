@@ -100,11 +100,24 @@ export function DashboardClient({ user, githubOAuthConfigured }: DashboardClient
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repoFullName, branch }),
       });
-      const data = (await res.json()) as { scan?: { id: string }; detail?: string };
+      const data = (await res.json()) as { scan?: import("@/lib/types").ScanRecord; detail?: string };
       if (!res.ok || !data.scan) {
         throw new Error(data.detail || "Failed to start scan");
       }
-      router.push(`/scans/${data.scan.id}`);
+      try {
+        sessionStorage.setItem(`deploydock_scan_${data.scan.id}`, JSON.stringify(data.scan));
+        if (data.scan.status === "completed") {
+          const histKey = `deploydock_history_${user.id}`;
+          const prev = JSON.parse(localStorage.getItem(histKey) || "[]") as import("@/lib/types").ScanRecord[];
+          const next = [data.scan, ...prev.filter((s) => s.id !== data.scan!.id)].slice(0, 30);
+          localStorage.setItem(histKey, JSON.stringify(next));
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+      router.push(
+        `/scans/${data.scan.id}?repo=${encodeURIComponent(repoFullName)}&branch=${encodeURIComponent(branch)}`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start scan");
       setScanningRepo(null);
@@ -331,7 +344,7 @@ export function DashboardClient({ user, githubOAuthConfigured }: DashboardClient
 
                       {repo.lastScan ? (
                         <Link
-                          href={`/scans/${repo.lastScan.id}`}
+                          href={`/scans/${repo.lastScan.id}?repo=${encodeURIComponent(repo.fullName)}&branch=${encodeURIComponent(repo.defaultBranch)}`}
                           title="View latest security scorecard"
                           className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#070B12] px-2 py-1 hover:border-blue-500/40"
                         >

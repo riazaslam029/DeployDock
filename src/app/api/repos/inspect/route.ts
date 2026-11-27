@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const token = user.mode === "oauth" ? getGitHubTokenForUser(user.id) : null;
+  const token = user.mode === "oauth" ? await getGitHubTokenForUser(user.id) : null;
 
   try {
     const repo = await fetchRepoMetadata(fullName, token);

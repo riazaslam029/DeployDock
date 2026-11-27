@@ -10,6 +10,7 @@ import { scanSecrets } from "@/engine/secrets";
 import { buildVerifiedDeploymentZip } from "@/engine/zip-export";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { signSessionToken, verifySessionToken } from "@/lib/auth";
+import { isOriginAllowed } from "@/lib/cors";
 
 describe("DeployDock Core Security & Deployment Engine", () => {
   it("parses dependencies and detects Next.js, FastAPI, Go, Spring Boot, and Laravel", () => {
@@ -177,6 +178,24 @@ describe("DeployDock Core Security & Deployment Engine", () => {
     });
     const verified = await verifySessionToken(jwt);
     expect(verified?.login).toBe("tester");
+
+    const sameHostReq = new Request("https://deploydock-ashy.vercel.app/api/auth/demo", {
+      method: "POST",
+      headers: {
+        origin: "https://deploydock-ashy.vercel.app",
+        host: "deploydock-ashy.vercel.app",
+      },
+    });
+    expect(isOriginAllowed(sameHostReq)).toBe(true);
+
+    const crossHostReq = new Request("https://deploydock-ashy.vercel.app/api/auth/demo", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example.com",
+        host: "deploydock-ashy.vercel.app",
+      },
+    });
+    expect(isOriginAllowed(crossHostReq)).toBe(false);
   });
 
   it("queries live OSV API cleanly and generates grounded remediations", async () => {

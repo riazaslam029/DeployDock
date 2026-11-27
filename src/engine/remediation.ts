@@ -89,36 +89,51 @@ async function generateWithGemini(
   apiKey: string,
   prompt: string
 ): Promise<Array<{ targetId: string; explanation: string; impact: string; recommendedFix: string }> | null> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
 
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.2,
-        },
-      }),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) return null;
-    const parsed = JSON.parse(text) as { items?: Array<{ targetId: string; explanation: string; impact: string; recommendedFix: string }> };
-    return Array.isArray(parsed.items) ? parsed.items : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.2,
+          },
+        }),
+      });
+      if (!res.ok) continue;
+
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) continue;
+
+      const cleaned = rawText
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/, "");
+      const parsed = JSON.parse(cleaned) as
+        | { items?: Array<{ targetId: string; explanation: string; impact: string; recommendedFix: string }> }
+        | Array<{ targetId: string; explanation: string; impact: string; recommendedFix: string }>;
+
+      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed.items)) return parsed.items;
+    } catch {
+      // try fallback model or rule-based engine
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return null;
 }
 
 async function generateWithOpenAI(

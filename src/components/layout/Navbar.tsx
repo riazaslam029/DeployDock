@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ShieldCheck, LayoutGrid, History, LogOut, Menu, X, Github } from "lucide-react";
+import { ShieldCheck, LayoutGrid, History, LogOut, Menu, X, Github, Sun, Moon } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/primitives";
@@ -18,6 +18,37 @@ export function Navbar({ user, githubOAuthConfigured = false }: NavbarProps) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("deploydock_theme");
+      if (saved === "light") {
+        document.documentElement.classList.add("light");
+        document.documentElement.classList.remove("dark");
+        setTheme("light");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    if (next === "light") {
+      document.documentElement.classList.add("light");
+      document.documentElement.classList.remove("dark");
+    } else {
+      document.documentElement.classList.add("dark");
+      document.documentElement.classList.remove("light");
+    }
+    try {
+      localStorage.setItem("deploydock_theme", next);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -81,6 +112,15 @@ export function Navbar({ user, githubOAuthConfigured = false }: NavbarProps) {
         </div>
 
         <div className="hidden md:flex items-center gap-3">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-800 bg-[#0D1420] text-slate-300 hover:border-slate-700 hover:text-white cursor-pointer"
+          >
+            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
           {user ? (
             <>
               <div className="flex items-center gap-2.5 rounded-lg border border-slate-800 bg-[#0D1420] px-3 py-1.5">

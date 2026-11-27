@@ -13,10 +13,13 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileCode2,
+  FileText,
   KeyRound,
   Layers,
   Loader2,
+  Pencil,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -24,7 +27,7 @@ import {
   Terminal,
   XCircle,
 } from "lucide-react";
-import type { ScanRecord, ScanStage, SessionUser, Severity } from "@/lib/types";
+import type { GeneratedConfigBundle, ScanRecord, ScanStage, SessionUser, Severity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button, GradeBadge, Panel, SeverityBadge } from "@/components/ui/primitives";
 import { Navbar } from "@/components/layout/Navbar";
@@ -88,6 +91,9 @@ export function ScanWorkspaceClient({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [editingConfig, setEditingConfig] = useState(false);
+  const [editedConfigs, setEditedConfigs] = useState<GeneratedConfigBundle | null>(null);
   const [showLogs, setShowLogs] = useState(
     initialScan.status !== "completed"
   );
@@ -214,8 +220,10 @@ export function ScanWorkspaceClient({
     }
   };
 
+  const effectiveConfigs = editedConfigs || scan.configs;
+
   const handleDownloadZip = async () => {
-    if (!scan.configs) return;
+    if (!effectiveConfigs) return;
     setDownloadingZip(true);
     try {
       const res = await fetch("/api/export", {
@@ -223,7 +231,7 @@ export function ScanWorkspaceClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           repoFullName: scan.repoFullName,
-          configs: scan.configs,
+          configs: effectiveConfigs,
         }),
       });
       if (!res.ok) {
@@ -242,6 +250,34 @@ export function ScanWorkspaceClient({
       URL.revokeObjectURL(url);
     } finally {
       setDownloadingZip(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!scan.scorecard) return;
+    setDownloadingPdf(true);
+    try {
+      const res = await fetch("/api/report/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scan }),
+      });
+      if (!res.ok) {
+        window.location.href = `/api/report/${scan.id}/pdf`;
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const slug = scan.repoFullName.replace(/[^A-Za-z0-9_.-]+/g, "-");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${slug}-security-scorecard.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -264,9 +300,57 @@ export function ScanWorkspaceClient({
   const circumference = 2 * Math.PI * 44;
   const dashOffset = circumference - (score / 100) * circumference;
 
-  const activeConfigContent = scan.configs ? scan.configs[activeConfigKey] : "";
+  const activeConfigContent = effectiveConfigs ? effectiveConfigs[activeConfigKey] : "";
   const activeConfigFilename =
     CONFIG_TABS.find((t) => t.key === activeConfigKey)?.filename || "Dockerfile";
+
+  const updateActiveConfig = (nextValue: string) => {
+    const base = effectiveConfigs;
+    if (!base) return;
+    setEditedConfigs({ ...base, [activeConfigKey]: nextValue });
+  };
+
+  const renderHighlightedLine = (line: string) => {
+    const trimmed = line.trimStart();
+    if (!trimmed) return <span> </span>;
+    if (trimmed.startsWith("#")) {
+      return <span className="text-slate-500 italic">{line}</span>;
+    }
+    const dockerMatch = line.match(
+      /^(\s*)(FROM|RUN|COPY|WORKDIR|USER|EXPOSE|CMD|ENTRYPOINT|ENV|ARG|HEALTHCHECK|AS)\b(.*)$/
+    );
+    if (dockerMatch) {
+      return (
+        <>
+          <span>{dockerMatch[1]}</span>
+          <span className="text-blue-400 font-semibold">{dockerMatch[2]}</span>
+          <span className="text-slate-200">{dockerMatch[3]}</span>
+        </>
+      );
+    }
+    const kvMatch = line.match(/^(\s*)([A-Za-z0-9_.-]+)(\s*[:=]\s*)(.*)$/);
+    if (kvMatch) {
+      return (
+        <>
+          <span>{kvMatch[1]}</span>
+          <span className="text-violet-300">{kvMatch[2]}</span>
+          <span className="text-slate-500">{kvMatch[3]}</span>
+          <span className="text-emerald-300">{kvMatch[4]}</span>
+        </>
+      );
+    }
+    const nginxMatch = line.match(/^(\s*)(server|location|upstream|listen|add_header|proxy_pass|limit_req_zone|limit_req|gzip)\b(.*)$/);
+    if (nginxMatch) {
+      return (
+        <>
+          <span>{nginxMatch[1]}</span>
+          <span className="text-cyan-300">{nginxMatch[2]}</span>
+          <span className="text-slate-200">{nginxMatch[3]}</span>
+        </>
+      );
+    }
+    return <span className="text-slate-200">{line}</span>;
+  };
 
   return (
     <div className="min-h-screen bg-[#070B12] bg-atmosphere text-slate-100 flex flex-col">
@@ -316,7 +400,14 @@ export function ScanWorkspaceClient({
               <span>Re-scan</span>
             </Button>
 
-            {scan.status === "completed" && scan.configs && (
+            {scan.status === "completed" && scan.scorecard && (
+              <Button variant="secondary" size="sm" onClick={handleDownloadPdf} disabled={downloadingPdf}>
+                <FileText className="h-4 w-4 text-violet-400" />
+                <span>{downloadingPdf ? "Generating PDF..." : "Export PDF Report"}</span>
+              </Button>
+            )}
+
+            {scan.status === "completed" && effectiveConfigs && (
               <Button size="sm" onClick={handleDownloadZip} disabled={downloadingZip}>
                 <Download className="h-4 w-4" />
                 <span>{downloadingZip ? "Packaging ZIP..." : "Download Deployment ZIP"}</span>
@@ -871,7 +962,7 @@ export function ScanWorkspaceClient({
             )}
 
             {/* Tab 4: Deployment Studio */}
-            {activeTab === "studio" && scan.configs && (
+            {activeTab === "studio" && effectiveConfigs && (
               <Panel className="p-5 space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -882,7 +973,24 @@ export function ScanWorkspaceClient({
                       Tailored for {scan.analysis.frameworkLabel} (port {scan.analysis.port}, non-root runtime).
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditingConfig((v) => !v)}
+                    >
+                      {editingConfig ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Preview</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Edit Config</span>
+                        </>
+                      )}
+                    </Button>
                     <Button
                       variant="secondary"
                       size="sm"
@@ -924,19 +1032,29 @@ export function ScanWorkspaceClient({
                   ))}
                 </div>
 
-                {/* Code viewer with line numbers */}
-                <div className="rounded-xl border border-slate-800 bg-[#070B12] overflow-x-auto">
-                  <div className="p-4 font-mono text-xs leading-relaxed">
-                    {activeConfigContent.split("\n").map((line, i) => (
-                      <div key={i} className="flex gap-4 hover:bg-slate-800/30 px-1 rounded">
-                        <span className="w-7 select-none text-right text-slate-600 tabular-nums shrink-0">
-                          {i + 1}
-                        </span>
-                        <span className="text-slate-200 whitespace-pre">{line || " "}</span>
-                      </div>
-                    ))}
+                {/* Syntax-highlighted Code viewer or In-Browser Editor */}
+                {editingConfig ? (
+                  <textarea
+                    aria-label={`Edit ${activeConfigFilename}`}
+                    value={activeConfigContent}
+                    onChange={(e) => updateActiveConfig(e.target.value)}
+                    spellCheck={false}
+                    className="min-h-[340px] w-full rounded-xl border border-blue-500/40 bg-[#070B12] p-4 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                ) : (
+                  <div className="rounded-xl border border-slate-800 bg-[#070B12] overflow-x-auto">
+                    <div className="p-4 font-mono text-xs leading-relaxed">
+                      {activeConfigContent.split("\n").map((line, i) => (
+                        <div key={i} className="flex gap-4 hover:bg-slate-800/30 px-1 rounded">
+                          <span className="w-7 select-none text-right text-slate-600 tabular-nums shrink-0">
+                            {i + 1}
+                          </span>
+                          <span className="whitespace-pre">{renderHighlightedLine(line)}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Validation Notes */}
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5 space-y-1.5">
@@ -944,7 +1062,7 @@ export function ScanWorkspaceClient({
                     Configuration Validation Checks
                   </p>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                    {scan.configs.validationNotes.map((note, idx) => (
+                    {effectiveConfigs.validationNotes.map((note, idx) => (
                       <p key={idx} className="flex items-center gap-2 text-xs text-slate-300">
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                         <span>{note}</span>

@@ -279,7 +279,9 @@ function generateNginxConf(serviceName: string, analysis: RepoAnalysis): string 
 `;
   }
 
-  return `upstream app_backend {
+  return `limit_req_zone $binary_remote_addr zone=app_rate_limit:10m rate=10r/s;
+
+upstream app_backend {
     server ${serviceName}:${analysis.port};
     keepalive 32;
 }
@@ -299,6 +301,7 @@ server {
     gzip_types text/plain text/css application/json application/javascript;
 
     location / {
+        limit_req zone=app_rate_limit burst=20 nodelay;
         proxy_pass http://app_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

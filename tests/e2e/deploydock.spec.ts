@@ -79,7 +79,17 @@ test.describe("DeployDock End-to-End User Journey", () => {
     await page.getByRole("button", { name: "docker-compose.yml" }).click();
     await expect(page.getByText(/no-new-privileges:true/)).toBeVisible();
 
-    // 8. Download and verify actual ZIP integrity
+    // 8. Test in-browser editing, PDF export, and ZIP download integrity
+    await page.getByRole("button", { name: "Edit Config" }).click();
+    const editor = page.getByLabel("Edit docker-compose.yml");
+    await expect(editor).toBeVisible();
+    await page.getByRole("button", { name: "Preview" }).click();
+
+    const pdfPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Export PDF Report/i }).click();
+    const pdfDownload = await pdfPromise;
+    expect(pdfDownload.suggestedFilename()).toContain("-security-scorecard.pdf");
+
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: /Download ZIP/i }).click();
     const download = await downloadPromise;

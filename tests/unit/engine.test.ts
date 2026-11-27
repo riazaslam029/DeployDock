@@ -6,7 +6,8 @@ import { DEMO_REPOS } from "@/engine/demo-repos";
 import { scanDependenciesWithOsv } from "@/engine/osv";
 import { generateRemediations } from "@/engine/remediation";
 import { calculateSecurityScorecard } from "@/engine/scoring";
-import { scanSecrets } from "@/engine/secrets";
+import { scanSecrets, SECRET_RULES } from "@/engine/secrets";
+import { generateScorecardPdf } from "@/engine/pdf-report";
 import { buildVerifiedDeploymentZip } from "@/engine/zip-export";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { signSessionToken, verifySessionToken } from "@/lib/auth";
@@ -68,7 +69,8 @@ describe("DeployDock Core Security & Deployment Engine", () => {
     expect(phpAnalysis.ecosystem).toBe("Packagist");
   });
 
-  it("detects synthetic secrets, suppresses placeholders, and strictly redacts output", () => {
+  it("detects synthetic secrets across 50+ rules, suppresses placeholders, and strictly redacts output", () => {
+    expect(SECRET_RULES.length).toBeGreaterThanOrEqual(50);
     const files = [
       {
         path: "src/config.ts",
@@ -88,7 +90,7 @@ describe("DeployDock Core Security & Deployment Engine", () => {
 
     const findings = scanSecrets(files);
     expect(findings.length).toBeGreaterThanOrEqual(1);
-    const awsFinding = findings.find((f) => f.ruleId === "aws-access-key");
+    const awsFinding = findings.find((f) => f.ruleId === "aws-access-key-id");
     expect(awsFinding).toBeDefined();
     expect(awsFinding!.redactedMatch).toContain("***REDACTED***");
     expect(awsFinding!.contextSnippet).not.toContain("AKIAIOSFODNN7EXAMPLE");
@@ -160,6 +162,29 @@ describe("DeployDock Core Security & Deployment Engine", () => {
     const reloaded = await JSZip.loadAsync(pkg.buffer);
     const dockerfileText = await reloaded.file(pkg.entries[0])?.async("string");
     expect(dockerfileText).toContain("uvicorn");
+
+    const pdf = await generateScorecardPdf({
+      id: "scn_pdf_test",
+      userId: "usr_1",
+      repoFullName: demo.repo.fullName,
+      repoUrl: demo.repo.htmlUrl,
+      branch: "main",
+      sourceMode: "demo",
+      status: "completed",
+      durationMs: 1200,
+      errorMessage: null,
+      analysis,
+      vulnerabilities: [],
+      secrets: [],
+      scorecard,
+      remediations: [],
+      configs,
+      logs: [],
+      createdAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+    });
+    expect(pdf.buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    expect(pdf.buffer.byteLength).toBeGreaterThan(800);
   });
 
   it("encrypts/decrypts OAuth tokens and signs/verifies JWT session cookies", async () => {

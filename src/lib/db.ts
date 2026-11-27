@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type {
@@ -19,11 +20,22 @@ const globalForDb = globalThis as unknown as {
 };
 
 function getDbPath(): string {
-  const dataDir = path.join(process.cwd(), "data");
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+  const preferTmp = process.env.VERCEL === "1";
+  const candidateDir = preferTmp
+    ? path.join(os.tmpdir(), "deploydock-data")
+    : path.join(process.cwd(), "data");
+  try {
+    if (!fs.existsSync(candidateDir)) {
+      fs.mkdirSync(candidateDir, { recursive: true });
+    }
+    return path.join(candidateDir, "deploydock.db");
+  } catch {
+    const fallbackDir = path.join(os.tmpdir(), "deploydock-data");
+    if (!fs.existsSync(fallbackDir)) {
+      fs.mkdirSync(fallbackDir, { recursive: true });
+    }
+    return path.join(fallbackDir, "deploydock.db");
   }
-  return path.join(dataDir, "deploydock.db");
 }
 
 function initSchema(db: DatabaseSync): void {

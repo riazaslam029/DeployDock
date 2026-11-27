@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { findDemoRepo } from "@/engine/demo-repos";
 import { runScanPipeline } from "@/engine/scan-runner";
 import { getGitHubTokenForUser, getSessionUser } from "@/lib/auth";
@@ -71,14 +71,26 @@ export async function POST(request: Request) {
     sourceMode,
   });
 
-  // Launch asynchronous scan pipeline in background
-  void runScanPipeline({
-    scanId,
-    repoFullName,
-    branch,
-    sourceMode,
-    token,
-  });
+  // Launch asynchronous scan pipeline (use Next.js after() on serverless platforms like Vercel)
+  if (process.env.VERCEL) {
+    after(async () => {
+      await runScanPipeline({
+        scanId,
+        repoFullName,
+        branch,
+        sourceMode,
+        token,
+      });
+    });
+  } else {
+    void runScanPipeline({
+      scanId,
+      repoFullName,
+      branch,
+      sourceMode,
+      token,
+    });
+  }
 
   return NextResponse.json({ scan }, { status: 201 });
 }

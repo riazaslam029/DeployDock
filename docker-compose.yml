@@ -1,0 +1,17 @@
+services:
+  deploydock:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env.local
+    volumes:
+      - deploydock_data:/app/data
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  deploydock_data:

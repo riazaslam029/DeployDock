@@ -28,6 +28,7 @@ next-env.d.ts
 .env*.local
 .env.production
 !.env.example
+.vercel
 
 # Testing & logs
 /coverage
@@ -37,3 +38,6 @@ next-env.d.ts
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*
